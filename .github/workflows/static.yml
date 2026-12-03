@@ -33,6 +33,7 @@ jobs:
           python3 - "$RUNNER_TEMP/sinteria-pages" <<'PY'
           import re
           import shutil
+          import subprocess
           import sys
           from pathlib import Path
 
@@ -64,16 +65,18 @@ jobs:
               if not path.is_file() or path.is_symlink():
                   sys.exit(f"Archivo público ausente o no válido: {path.name}")
 
-          total = sum(path.stat().st_size for path in files)
+          target.mkdir(parents=True, exist_ok=True)
+          for path in files:
+              shutil.copyfile(path, target / path.name)
+          subprocess.run([sys.executable, "scripts/preparar_seo.py", str(target)], check=True)
+
+          total = sum((target / path.name).stat().st_size for path in files)
           photo_count = sum(path.suffix.lower() in photos for path in files)
           if total > 950_000_000:
               sys.exit(f"La web ocupa {total / 1_000_000:.2f} MB y el límite es de 950 MB.")
           if photo_count > 4_000:
               sys.exit(f"La web contiene {photo_count} imágenes y el límite es de 4000.")
 
-          target.mkdir(parents=True, exist_ok=True)
-          for path in files:
-              shutil.copyfile(path, target / path.name)
           print(f"Web pública: {len(files)} archivos, {photo_count} imágenes y {total / 1_000_000:.2f} MB.")
           PY
           echo "artifact_name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
