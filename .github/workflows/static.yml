@@ -1,4 +1,4 @@
-name: Publicar Sinteria Automatizaciones
+name: Publicar Sinteria Group
 
 on:
   push:
@@ -23,16 +23,64 @@ jobs:
     steps:
       - name: Obtener archivos
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Configurar Pages
         uses: actions/configure-pages@v5
-      - name: Preparar la web
+      - name: Preparar y verificar archivos públicos
         run: |
-          mkdir -p "$RUNNER_TEMP/sinteria-pages"
-          rsync -a --exclude=/.git/ --exclude=/.github/ --exclude=/inventarios/ --exclude=/supabase/ ./ "$RUNNER_TEMP/sinteria-pages/"
+          python3 - "$RUNNER_TEMP/sinteria-pages" <<'PY'
+          import re
+          import shutil
+          import sys
+          from pathlib import Path
+
+          origin = Path.cwd()
+          target = Path(sys.argv[1])
+          photos = {".avif", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
+          media = photos | {".css", ".mp3", ".mp4", ".webm", ".woff2"}
+          required = {
+              "index.html", "servicios.html", "contacto.html", "404.html", "legal.html",
+              "pagina-web-personalizada.html", "sistema-personalizado.html",
+              "sistemas-de-inventario.html", "sistema-inventarios-google-sheets.html",
+              "automatizacion-google-sheets-apps-script.html",
+              "sistema-compras-requerimientos.html", "sistema-prestamos-pagos.html",
+              "robots.txt", "sitemap.xml", "sitemap.txt",
+              "sinteria-group-sinteria.js", "sinteria-group-inventario-demo.js",
+              "sinteria-group-sinteria.css", "sinteria-group-legal.css",
+              "sinteria-group-licencias.txt",
+          }
+          examples = {path.name for path in origin.glob("web-para-*.html")}
+          resources = {
+              path.name for path in origin.glob("sinteria-group-*") if path.suffix.lower() in media
+          }
+          verification = {
+              path.name for path in origin.glob("google*.html")
+              if re.fullmatch(r"google[a-zA-Z0-9]{12,64}\.html", path.name)
+          }
+          files = [origin / name for name in sorted(required | examples | resources | verification)]
+          for path in files:
+              if not path.is_file() or path.is_symlink():
+                  sys.exit(f"Archivo público ausente o no válido: {path.name}")
+
+          total = sum(path.stat().st_size for path in files)
+          photo_count = sum(path.suffix.lower() in photos for path in files)
+          if total > 950_000_000:
+              sys.exit(f"La web ocupa {total / 1_000_000:.2f} MB y el límite es de 950 MB.")
+          if photo_count > 4_000:
+              sys.exit(f"La web contiene {photo_count} imágenes y el límite es de 4000.")
+
+          target.mkdir(parents=True, exist_ok=True)
+          for path in files:
+              shutil.copyfile(path, target / path.name)
+          print(f"Web pública: {len(files)} archivos, {photo_count} imágenes y {total / 1_000_000:.2f} MB.")
+          PY
       - name: Empaquetar la web
         uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ runner.temp }}/sinteria-pages
+          retention-days: 1
       - name: Publicar en GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
