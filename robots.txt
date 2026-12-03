@@ -2,4 +2,3 @@ User-agent: *
 Allow: /
 
 Sitemap: https://sinteriagroup.com/sitemap.xml
-Sitemap: https://sinteriagroup.com/sitemap.txt
