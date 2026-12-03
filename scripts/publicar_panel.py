@@ -14,11 +14,12 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
 OFFICIAL = "https://sinteriagroup.com"
 PANEL = "https://admin.sinteriagroup.com"
+PUBLISHER = "https://sinteria-panel.contacto-sinteria.workers.dev"
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 OLD_PHONE = "51932280554"
 OLD_EMAIL = "contacto.sinteria@gmail.com"
@@ -376,7 +377,8 @@ def write_sitemap(folder, paths):
 
 
 def fetch_bytes(url, limit):
-    with urlopen(url, timeout=25) as reply:
+    request = Request(url, headers={"User-Agent": "SinteriaGroup-Pages/1.0", "Accept": "application/json, image/webp"})
+    with urlopen(request, timeout=25) as reply:
         if urlsplit(reply.geturl()).netloc != urlsplit(url).netloc:
             raise ValueError("El origen de la publicación cambió.")
         data = reply.read(limit + 1)
@@ -411,7 +413,7 @@ def privacy_and_stats(html, endpoint, editing_enabled):
     return html
 
 
-def publish(folder, endpoint, release, offline=None):
+def publish(folder, endpoint, release, offline=None, publication_origin=None):
     from preparar_seo import validate
 
     paths = paths_for(folder)
@@ -443,7 +445,7 @@ def publish(folder, endpoint, release, offline=None):
         assets.add(profile["logo"])
     if len(assets) > 4_000:
         raise ValueError("Las imágenes de la publicación superan el máximo.")
-    retrieve(folder, assets, endpoint, offline)
+    retrieve(folder, assets, publication_origin or endpoint, offline)
 
     output = {path: page_price(show_prices(replace_profile(metadatos(parser.apply(overrides), seo.get(path, {})), profile), prices), page_prices.get(path))
               for path, parser in pages.items()}
@@ -529,7 +531,11 @@ def main():
     elif args.endpoint:
         if args.endpoint != PANEL:
             raise ValueError("El origen autorizado del panel es admin.sinteriagroup.com.")
-        release = json.loads(fetch_bytes(args.endpoint + "/publico/version", 780_000))
+        try:
+            release = json.loads(fetch_bytes(PUBLISHER + "/publico/version", 780_000))
+        except HTTPError as err:
+            detail = err.headers.get("cf-mitigated", "sin indicación de desafío")
+            raise RuntimeError(f"Lectura de la publicación: HTTP {err.code}, {detail}.") from err
     else:
         release = {"version": 0, "content": {}}
     if args.check:
@@ -541,7 +547,7 @@ def main():
             current = 0
         print("true" if release["version"] > current else "false")
         return
-    publish(args.folder, args.endpoint or PANEL, release, args.images)
+    publish(args.folder, args.endpoint or PANEL, release, args.images, PUBLISHER)
 
 
 if __name__ == "__main__":
