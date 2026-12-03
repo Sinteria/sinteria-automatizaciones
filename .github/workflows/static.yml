@@ -7,19 +7,19 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      artifact_name: ${{ steps.prepare.outputs.artifact_name }}
     steps:
       - name: Obtener archivos
         uses: actions/checkout@v6
@@ -28,6 +28,7 @@ jobs:
       - name: Configurar Pages
         uses: actions/configure-pages@v5
       - name: Preparar y verificar archivos públicos
+        id: prepare
         run: |
           python3 - "$RUNNER_TEMP/sinteria-pages" <<'PY'
           import re
@@ -75,12 +76,27 @@ jobs:
               shutil.copyfile(path, target / path.name)
           print(f"Web pública: {len(files)} archivos, {photo_count} imágenes y {total / 1_000_000:.2f} MB.")
           PY
+          echo "artifact_name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Empaquetar la web
         uses: actions/upload-pages-artifact@v4
         with:
           path: ${{ runner.temp }}/sinteria-pages
+          name: ${{ steps.prepare.outputs.artifact_name }}
           retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Publicar en GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
 
